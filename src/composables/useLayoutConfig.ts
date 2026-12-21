@@ -11,6 +11,7 @@ const appName = ref<string>('Account')
 const appHomeLink = ref<string>('/')
 const showFooter = ref(true)
 const fullWidth = ref(false)
+const showPushInvite = ref(true)
 const navbarItems = ref<NavbarItem[]>([])
 
 export function useLayoutConfig() {
@@ -28,6 +29,11 @@ export function useLayoutConfig() {
 
   const setFullWidth = (full: boolean) => {
     fullWidth.value = full
+  }
+
+  // A page that offers browser notifications itself hides the layout's invitation to turn them on.
+  const setShowPushInvite = (show: boolean) => {
+    showPushInvite.value = show
   }
 
   const addNavbarItem = (item: NavbarItem) => {
@@ -52,6 +58,7 @@ export function useLayoutConfig() {
     appHomeLink.value = '/'
     showFooter.value = true
     fullWidth.value = false
+    showPushInvite.value = true
     navbarItems.value = []
   }
 
@@ -60,11 +67,13 @@ export function useLayoutConfig() {
     appHomeLink: readonly(appHomeLink),
     showFooter: readonly(showFooter),
     fullWidth: readonly(fullWidth),
+    showPushInvite: readonly(showPushInvite),
     navbarItems: readonly(navbarItems),
     setAppName,
     setAppHomeLink,
     setShowFooter,
     setFullWidth,
+    setShowPushInvite,
     addNavbarItem,
     removeNavbarItem,
     clearNavbarItems,

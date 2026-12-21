@@ -73,6 +73,12 @@ import DsMenuSeparator from './components/DsMenuSeparator.vue'
 import DsAccountMenu from './components/DsAccountMenu.vue'
 import DsWorkspaceMenu from './components/DsWorkspaceMenu.vue'
 import DsTabs from './components/DsTabs.vue'
+import DsInbox from './components/DsInbox.vue'
+import DsActivity from './components/DsActivity.vue'
+import DsAppearanceSwitch from './components/DsAppearanceSwitch.vue'
+import DsLanguagePicker from './components/DsLanguagePicker.vue'
+import DsBrowserPushInvite from './components/DsBrowserPushInvite.vue'
+import DsAssistantLauncher from './components/DsAssistantLauncher.vue'
 
 // Layouts
 import ConsoleLayout from './layouts/ConsoleLayout.vue'
@@ -82,7 +88,17 @@ import PublicLayout from './layouts/PublicLayout.vue'
 // Composables
 export { useLayoutConfig, type NavbarItem } from './composables/useLayoutConfig'
 export { useAppSwitcher, resolveAppSwitcherApps, type AppDefinition, type AppSwitcherOptions } from './composables/useAppSwitcher'
-export { appUrl, conversationUrl, isLocalHostname, type ConversationLaunchOptions, type WhileSmartApp } from './composables/useAppUrls'
+export { apiUrl, appUrl, conversationUrl, isLocalHostname, type ConversationLaunchOptions, type WhileSmartApp, type WorkspaceApi } from './composables/useAppUrls'
+export { appIcons, appIconUrl } from './assets/app-icons'
+export { useCurrentWorkspace } from './composables/useCurrentWorkspace'
+export { useInstalledApps, installedAppDefinition, type InstalledLauncherEntry, type WorkspaceRef } from './composables/useInstalledApps'
+export { sessionActivity, useRecordFeed, type ActivityClient, type ActivitySource } from './composables/recordActivity'
+export { useOrganizationBrand, useAssistantIdentity, openAssistant, type AssistantContext, type AssistantResource, type BrandOwner, type OrganizationBrand } from './composables/useOrganizationBrand'
+export { useAppearance, type AppearanceClient, type AppearanceScope, type ResolvedTheme } from './composables/useAppearance'
+export { useBrowserPush, type BrowserPushClient, type BrowserPushState } from './composables/useBrowserPush'
+export { createWorkspaceAccount, beforeLogout, WorkspaceRequestError, type WorkspaceAccountClient, type WorkspaceOwner, type WorkspaceSession, type ThemeChoice } from './composables/workspaceAccount'
+export { LANGUAGES, currentLanguage, setLanguage, t as translateShell, type LanguageCode } from './i18n'
+export { legalUrl, type LegalPage } from './legal'
 export { areaColors, areaStyle, type AreaColor } from './areas'
 export { railCollapsedKey } from './rail'
 export {
@@ -175,6 +191,12 @@ export {
   DsAccountMenu,
   DsWorkspaceMenu,
   DsTabs,
+  DsInbox,
+  DsActivity,
+  DsAppearanceSwitch,
+  DsLanguagePicker,
+  DsBrowserPushInvite,
+  DsAssistantLauncher,
 }
 export { ConsoleLayout, DashboardLayout, PublicLayout }
 
@@ -198,6 +220,7 @@ export type { ConversationSheetTarget } from './components/DsConversationSheet.v
 export type { RankingRow } from './components/DsRankingList.vue'
 export type { TrendPoint, PlottedPoint } from './charts'
 export type { TabOption } from './components/DsTabs.vue'
+export type { User as DashboardUser } from './layouts/DashboardLayout.vue'
 export type { BarTitleTone } from './components/DsBarTitle.vue'
 export type { PaletteColour } from './components/DsColourPalette.vue'
 export type { AssetSlot } from './components/DsAssetSlots.vue'

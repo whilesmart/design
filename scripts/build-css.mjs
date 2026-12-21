@@ -24,6 +24,7 @@ function copyTree(from, to) {
 copyTree(path.join(root, 'src/tokens'), path.join(dist, 'css/tokens'))
 copyTree(path.join(root, 'src/base'), path.join(dist, 'css/base'))
 copyTree(path.join(root, 'src/assets/app-icons'), path.join(dist, 'icons'))
+fs.copyFileSync(path.join(root, 'src/push/push-sw.js'), path.join(dist, 'push-sw.js'))
 
 fs.copyFileSync(path.join(root, 'src/timelines/timelines.css'), path.join(dist, 'timelines.css'))
 

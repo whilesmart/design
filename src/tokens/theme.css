@@ -12,6 +12,7 @@
   --ds-workspace-bg: var(--ds-color-neutral-100);
   --ds-workspace-app-mark-opacity: 0.075;
   --ds-workspace-organization-mark-opacity: 0.055;
+  --ds-workspace-mark-filter: none;
   --ds-create-action-bg: var(--ds-interactive-primary);
   --ds-create-action-border: var(--ds-color-primary-700);
 
@@ -101,6 +102,7 @@
   --ds-workspace-bg: var(--ds-color-neutral-900);
   --ds-workspace-app-mark-opacity: 0.11;
   --ds-workspace-organization-mark-opacity: 0.09;
+  --ds-workspace-mark-filter: brightness(0) invert(1);
   --ds-create-action-bg: var(--ds-interactive-primary);
   --ds-create-action-border: var(--ds-color-primary-300);
 
