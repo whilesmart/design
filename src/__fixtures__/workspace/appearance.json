@@ -1,0 +1,5 @@
+{
+  "unsaved": {"theme":"system","apps":{},"saved":false},
+  "saved": {"theme":"dark","apps":{"mail":"light"},"saved":true},
+  "invalid": {"type":"https://github.com/whilesmartgo/apicontract/blob/main/docs/errors.md#invalid_body","title":"The request body is not valid.","status":422,"code":"invalid_body","errors":[{"in":"body","name":"theme","code":"unknown_value","detail":"must be one of system, light, dark"}]}
+}

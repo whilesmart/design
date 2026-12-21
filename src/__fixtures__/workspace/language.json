@@ -1,0 +1,5 @@
+{
+  "unsaved": {"language":null},
+  "saved": {"language":"de"},
+  "invalid": {"type":"https://github.com/whilesmartgo/apicontract/blob/main/docs/errors.md#invalid_body","title":"The request body is not valid.","status":422,"code":"invalid_body","errors":[{"in":"body","name":"language","code":"unknown_value","detail":"must be one of en, de, es, fr, it, ru, ar, zh"}]}
+}

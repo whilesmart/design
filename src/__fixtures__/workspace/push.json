@@ -1,0 +1,8 @@
+{
+  "config_off": {"web":{"enabled":false}},
+  "config_on": {"web":{"enabled":true,"firebase":{"apiKey":"your-firebase-web-api-key","authDomain":"your-project.firebaseapp.com","projectId":"your-project","messagingSenderId":"123456789012","appId":"1:123456789012:web:abcdef0123456789","vapidKey":"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"}}},
+  "test_result": {"state":"failed","code":"push_token_invalid","sent":1,"failed":1,"devices":[{"id":"a184b306-a69a-49b1-8aa8-ba3b18eae676","platform":"web","app":"workspace","state":"failed","code":"push_token_invalid"},{"id":"f79b0c6e-0093-42ca-a32b-641128c1189a","platform":"mobile","app":"accounts","state":"sent"}]},
+  "test_result_not_configured": {"state":"not_configured","code":"push_not_configured","sent":0,"failed":1,"devices":[{"id":"db86891c-7aa3-4662-aa96-d94915b404bd","platform":"mobile","app":"accounts","state":"not_configured","code":"push_not_configured"}]},
+  "fcm_web_push": {"notification":{"title":"Plan launch at 9:00 AM","body":"Due in 10 minutes"},"data":{"notification_id":"5f0f6a4e-1b0e-4f0c-9a51-2b6f8e7d1c3a","source":"tasks","path":"/tasks/42"},"from":"123456789012","fcmMessageId":"0b8d1f5c-7a5e-4b1e-9f3d-6c2a1e4b7d90","priority":"normal"},
+  "devices": {"devices":[{"id":"a6081943-dfd4-402f-b3b5-83c45bd5a451","app":"accounts","installation_id":"phone-bob","provider":"fcm","type":"token","platform":"mobile","active":true,"created_at":"2026-12-18T20:34:16.978173+01:00","updated_at":"2026-12-18T20:34:16.978781+01:00"}]}
+}

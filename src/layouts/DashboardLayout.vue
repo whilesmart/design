@@ -1,11 +1,30 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
+import { legalLabels, legalUrl } from '../legal'
 import { useLayoutConfig } from '../composables/useLayoutConfig'
 import { resolveAppSwitcherApps, type AppDefinition } from '../composables/useAppSwitcher'
+import { setAssistantIdentity, useOrganizationBrand, type AssistantContext, type BrandOwner } from '../composables/useOrganizationBrand'
+import { useCurrentWorkspace } from '../composables/useCurrentWorkspace'
+import { useInstalledApps } from '../composables/useInstalledApps'
+import { sessionActivity } from '../composables/recordActivity'
+import { createWorkspaceAccount, runLogoutHooks } from '../composables/workspaceAccount'
+import { apiUrl, appUrl } from '../composables/useAppUrls'
+import { useAppearance } from '../composables/useAppearance'
+import { useBrowserPush } from '../composables/useBrowserPush'
+import { connectLanguageSync, startI18n, t } from '../i18n'
+import DsAssistantLauncher from '../components/DsAssistantLauncher.vue'
+import DsInbox from '../components/DsInbox.vue'
+import DsModal from '../components/DsModal.vue'
 import DsIcon from '../components/DsIcon.vue'
 import DsAvatar from '../components/DsAvatar.vue'
 import DsButton from '../components/DsButton.vue'
 import DsWorkspaceBackdrop, { type WorkspaceBrandingConfig } from '../components/DsWorkspaceBackdrop.vue'
+import DsAppearanceSwitch from '../components/DsAppearanceSwitch.vue'
+import DsLanguagePicker from '../components/DsLanguagePicker.vue'
+import DsBrowserPushInvite from '../components/DsBrowserPushInvite.vue'
+
+const unloadedIcons = ref(new Set<string>())
+const appPickerIcon = new URL('../assets/app-picker.svg', import.meta.url).href
 
 export interface User {
   first_name: string
@@ -16,6 +35,7 @@ export interface User {
 }
 
 interface Props {
+  assistantContext?: AssistantContext
   user?: User | null
   apps?: AppDefinition[]
   additionalApps?: AppDefinition[]
@@ -24,9 +44,14 @@ interface Props {
   currentAppId?: string
   brandIconUrl?: string
   workspaceBranding?: WorkspaceBrandingConfig
+  frame?: boolean
+  settings?: boolean
+  settingsActive?: boolean
+  centerWidth?: 'search' | 'full'
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  assistantContext: undefined,
   user: null,
   apps: undefined,
   additionalApps: undefined,
@@ -34,34 +59,61 @@ const props = withDefaults(defineProps<Props>(), {
   includeCurrentApp: false,
   currentAppId: undefined,
   brandIconUrl: undefined,
-  workspaceBranding: undefined
+  workspaceBranding: undefined,
+  frame: false,
+  settings: false,
+  settingsActive: false,
+  centerWidth: 'search'
 })
 
 const emit = defineEmits<{
   logout: []
   navigateHome: []
   navigateToApp: [appId: string]
+  settings: []
 }>()
 
+const isIconifyIcon = (icon: string | undefined): icon is `solar:${string}` | `material-symbols:${string}` =>
+  Boolean(icon && (icon.startsWith('solar:') || icon.startsWith('material-symbols:')))
+
+void startI18n()
 const layoutConfig = useLayoutConfig()
 const appsMenuOpen = ref(false)
 const userMenuOpen = ref(false)
+const workspace = useCurrentWorkspace()
+const inboxOpen = ref(false)
+const installed = useInstalledApps()
+const inboxClient = computed(() => workspace.current.value && sessionActivity(workspace.current.value, installed.apps.value))
+watch(inboxClient, () => { inboxOpen.value = false })
+const workspaceName = (owner: { owner_type: string; name: string }) => owner.owner_type === 'user' ? t('Personal') : owner.name
+async function chooseWorkspace(key: string) { userMenuOpen.value = false; await workspace.select(key) }
 
-const displayApps = computed(() => resolveAppSwitcherApps({
+// Account features wait for a Workspace session, so an app whose Workspace API does not answer shows none of them.
+const connected = computed(() => Boolean(props.user) && workspace.ready.value)
+const hiddenAssistantApps = ['assistant', 'meet', 'mindpad']
+const showAssistant = computed(() => connected.value && !hiddenAssistantApps.includes(props.currentAppId ?? ''))
+
+watch(() => props.user ? workspace.key.value : '', key => {
+  const [ownerType, ownerId] = key.split(':')
+  if (ownerType && ownerId) void installed.load({ owner_type: ownerType, owner_id: ownerId })
+  else installed.clear()
+}, { immediate: true })
+
+const displayApps = computed(() => withAssistantIdentity(resolveAppSwitcherApps({
   apps: props.apps,
   additionalApps: props.additionalApps,
+  installedApps: installed.apps.value,
   excludeAppIds: props.excludeAppIds,
   currentAppId: props.currentAppId,
   includeCurrentApp: props.includeCurrentApp
-}))
+})))
 // The switcher hides the app you are already in, so brand and watermark lookups need the unfiltered list.
 const allApps = computed(() => resolveAppSwitcherApps({
   apps: props.apps,
   additionalApps: props.additionalApps,
+  installedApps: installed.apps.value,
   includeCurrentApp: true
 }))
-const isIconifyIcon = (icon: string): icon is `solar:${string}` | `material-symbols:${string}` =>
-  icon.startsWith('solar:') || icon.startsWith('material-symbols:')
 
 const resolvedBrandIconUrl = computed(() => {
   if (props.brandIconUrl) return props.brandIconUrl
@@ -79,10 +131,44 @@ declare global {
 }
 
 const runtimeBranding = computed(() => typeof window === 'undefined' ? undefined : window.__DESK_BRANDING__)
-const resolvedWorkspaceBranding = computed(() => ({
-  ...runtimeBranding.value,
-  ...props.workspaceBranding
-}))
+const account = createWorkspaceAccount()
+const workspaceOwner = (): BrandOwner | undefined => {
+  const [type, id] = workspace.key.value.split(':')
+  return type && id ? { type, id } : undefined
+}
+const organizationBrand = useOrganizationBrand(() => props.user ? props.assistantContext?.owner ?? workspaceOwner() : undefined, id => account.organizationBrand(id), apiUrl('files'))
+watch(() => organizationBrand.resolved.value, setAssistantIdentity, { immediate: true })
+const appearance = useAppearance()
+watch(() => props.currentAppId, app => appearance.setApp(app), { immediate: true })
+watch(connected, signedIn => { if (signedIn) void appearance.connect(account); else appearance.disconnect() }, { immediate: true })
+const accountLanguage = {
+  load: async () => (await account.language()).language,
+  save: async (language: string) => { await account.setLanguage(language) }
+}
+watch(connected, signedIn => { void connectLanguageSync(signedIn ? accountLanguage : undefined) }, { immediate: true })
+const currentAppName = computed(() => props.currentAppId ? allApps.value.find(app => app.id === props.currentAppId)?.name ?? layoutConfig.appName.value : undefined)
+// Sends this browser's current push token again when it already has notifications on; it never asks for permission.
+const browserPush = useBrowserPush(account)
+watch(connected, signedIn => { if (signedIn) void browserPush.check(true) }, { immediate: true })
+const settingsUrl = computed(() => `${appUrl('accounts')}/settings/appearance`)
+const notificationSettingsUrl = computed(() => `${appUrl('accounts')}/settings/notifications`)
+const billingUrl = computed(() => {
+  const owner = workspace.current.value
+  const consoleUrl = appUrl('console')
+  return owner?.owner_type === 'team' ? `${consoleUrl}/org/${encodeURIComponent(owner.owner_id)}/billing` : `${consoleUrl}/billing`
+})
+const withAssistantIdentity = (apps: AppDefinition[]) => apps.map(app => app.id === 'assistant'
+  ? { ...app, name: organizationBrand.resolved.value.assistantName }
+  : app)
+const resolvedWorkspaceBranding = computed(() => {
+  const saved = organizationBrand.resolved.value
+  const configured = { ...runtimeBranding.value, ...props.workspaceBranding }
+  return {
+    ...configured,
+    organizationMarkUrl: configured.organizationMarkUrl || saved.logo || undefined,
+    organizationName: configured.organizationName || organizationBrand.name.value || undefined
+  }
+})
 const resolvedWorkspaceAppMark = computed(() => {
   const branding = resolvedWorkspaceBranding.value
   if (branding.appMarkUrl) return branding.appMarkUrl
@@ -91,7 +177,11 @@ const resolvedWorkspaceAppMark = computed(() => {
   return undefined
 })
 
-const userName = computed(() => props.user ? `${props.user.first_name} ${props.user.last_name}`.trim() : 'User')
+const workspaceMarkStyle = computed(() => resolvedWorkspaceBranding.value.showAppMark !== false && resolvedWorkspaceAppMark.value && !isIconifyIcon(resolvedWorkspaceAppMark.value)
+  ? { '--ds-workspace-app-mark-image': `url("${resolvedWorkspaceAppMark.value}")` }
+  : undefined)
+
+const userName = computed(() => props.user ? `${props.user.first_name} ${props.user.last_name}`.trim() : t('User'))
 
 const leftNavbarItems = computed(() =>
   [...layoutConfig.navbarItems.value]
@@ -111,7 +201,9 @@ const rightNavbarItems = computed(() =>
     .sort((a, b) => (a.order || 0) - (b.order || 0))
 )
 
-const handleLogout = () => {
+const handleLogout = async () => {
+  userMenuOpen.value = false
+  await runLogoutHooks()
   emit('logout')
 }
 
@@ -140,6 +232,14 @@ const closeMenus = (e: MouseEvent) => {
   }
 }
 
+watch(() => Boolean(props.user), async signedIn => {
+  if (!signedIn || workspace.ready.value || typeof window === 'undefined') return
+  try {
+    const session = await account.session()
+    if (!workspace.ready.value) workspace.initialize(session, account)
+  } catch { return }
+}, { immediate: true })
+
 onMounted(() => {
   document.addEventListener('click', closeMenus)
 })
@@ -150,22 +250,24 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="layout">
+  <div class="layout" :style="workspaceMarkStyle">
     <DsWorkspaceBackdrop
       :app-mark-url="resolvedWorkspaceAppMark"
       :organization-mark-url="resolvedWorkspaceBranding.organizationMarkUrl"
       :organization-name="resolvedWorkspaceBranding.organizationName"
-      :show-app-mark="resolvedWorkspaceBranding.showAppMark"
+      :show-app-mark="false"
       :show-organization-mark="resolvedWorkspaceBranding.showOrganizationMark"
     />
-    <nav class="navbar">
+    <nav class="navbar" :class="{ 'navbar--full': centerWidth === 'full' }">
       <div class="navbar-left">
         <a
           :href="layoutConfig.appHomeLink.value"
           class="brand"
+          :aria-label="t('{app} home', { app: layoutConfig.appName.value })"
           @click.prevent="handleNavigateHome"
         >
-          <img :src="resolvedBrandIconUrl" alt="WhileSmart" class="brand-icon" />
+          <DsIcon v-if="isIconifyIcon(resolvedBrandIconUrl)" :name="resolvedBrandIconUrl" class="brand-icon brand-icon--glyph" />
+          <img v-else :src="resolvedBrandIconUrl" alt="" class="brand-icon" />
           <span class="brand-text">{{ layoutConfig.appName.value }}</span>
         </a>
         <slot name="navbar-left" />
@@ -193,17 +295,33 @@ onUnmounted(() => {
           :is="item.component"
         />
 
-        <button class="icon-btn help-btn" title="Support">
+        <button
+          v-if="settings"
+          type="button"
+          class="icon-btn settings-btn"
+          :class="{ 'settings-btn--active': settingsActive }"
+          :aria-current="settingsActive ? 'page' : undefined"
+          :aria-label="t('Settings')"
+          :title="t('Settings')"
+          @click="emit('settings')"
+        >
+          <DsIcon name="solar:settings-linear" />
+        </button>
+        <button v-else class="icon-btn help-btn" :title="t('Support')">
           <DsIcon name="solar:question-circle-linear" />
         </button>
 
         <div class="apps-menu-container">
           <button
+            type="button"
             class="icon-btn apps-btn"
+            :class="{ 'apps-btn--open': appsMenuOpen }"
+            :aria-expanded="appsMenuOpen"
+            :aria-label="t('Whilesmart apps')"
+            :title="t('Whilesmart apps')"
             @click.stop="appsMenuOpen = !appsMenuOpen"
-            title="WhileSmart Apps"
           >
-            <DsIcon name="solar:widget-4-bold-duotone" />
+            <img :src="appPickerIcon" alt="" class="apps-btn__icon" width="24" height="24" />
           </button>
 
           <div v-if="appsMenuOpen" class="apps-dropdown">
@@ -214,10 +332,12 @@ onUnmounted(() => {
                 @click="handleNavigateToApp(app.id)"
                 class="app-item"
                 :class="{ active: app.id === currentAppId }"
+                :title="app.name"
               >
                 <div class="app-icon-wrapper">
                   <DsIcon v-if="isIconifyIcon(app.icon)" :name="app.icon" class="app-icon app-icon--glyph" />
-                  <img v-else :src="app.icon" :alt="app.name" class="app-icon" />
+                  <DsIcon v-else-if="unloadedIcons.has(app.icon)" name="solar:widget-bold-duotone" class="app-icon app-icon--glyph" />
+                  <img v-else :src="app.icon" alt="" class="app-icon" @error="unloadedIcons = new Set(unloadedIcons).add(app.icon)" />
                 </div>
                 <span class="app-label">{{ app.name }}</span>
               </button>
@@ -228,8 +348,11 @@ onUnmounted(() => {
         <div v-if="user" class="user-menu">
           <button
             class="user-btn"
+            :aria-label="t('Account menu')"
+            aria-haspopup="true"
+            :aria-expanded="userMenuOpen"
             @click.stop="userMenuOpen = !userMenuOpen"
-            :title="`WhileSmart Account\n${user.email}`"
+            :title="`${t('Whilesmart Account')}\n${user.email}`"
           >
             <DsAvatar :src="user.avatar_url || user.avatar" :name="userName" />
           </button>
@@ -244,28 +367,67 @@ onUnmounted(() => {
                 <div class="user-email">{{ user.email }}</div>
               </div>
             </div>
+            <div v-if="$slots['user-menu']" class="user-dropdown-section">
+              <slot name="user-menu" :close="() => { userMenuOpen = false }" />
+            </div>
+            <div v-else-if="workspace.ready.value && workspace.owners.value.length > 1" class="user-dropdown-section user-workspaces" role="group" :aria-label="t('Workspace')">
+              <span class="user-workspaces__label">{{ t('Workspace') }}</span>
+              <button v-for="owner in workspace.owners.value" :key="`${owner.owner_type}:${owner.owner_id}`" type="button" class="user-workspaces__item" :aria-pressed="workspace.key.value === `${owner.owner_type}:${owner.owner_id}`" @click="chooseWorkspace(`${owner.owner_type}:${owner.owner_id}`)">
+                <DsIcon :name="owner.owner_type === 'user' ? 'solar:user-bold-duotone' : 'solar:buildings-2-bold-duotone'" />
+                <span>{{ workspaceName(owner) }}</span>
+                <DsIcon v-if="workspace.key.value === `${owner.owner_type}:${owner.owner_id}`" class="user-workspaces__check" name="solar:check-circle-bold" />
+              </button>
+              <p v-if="workspace.error.value" class="user-workspaces__error" role="alert">{{ workspace.error.value }}</p>
+            </div>
+            <div class="user-dropdown-section">
+              <DsAppearanceSwitch :app-name="currentAppName" />
+              <DsLanguagePicker class="user-language" />
+              <a class="user-settings-link" :href="settingsUrl" data-testid="account-settings-link">
+                <DsIcon name="solar:settings-linear" />
+                <span>{{ t('Appearance and language settings') }}</span>
+              </a>
+              <a class="user-settings-link" :href="notificationSettingsUrl" data-testid="notification-settings-link">
+                <DsIcon name="solar:bell-linear" />
+                <span>{{ t('Notification settings') }}</span>
+              </a>
+              <a class="user-settings-link" :href="billingUrl" data-testid="account-billing-link">
+                <DsIcon name="solar:wallet-linear" />
+                <span>{{ t('Billing') }}</span>
+              </a>
+            </div>
             <div class="user-dropdown-actions">
+              <DsButton v-if="inboxClient?.records?.length" variant="secondary" full-width @click="userMenuOpen = false; inboxOpen = true">
+                {{ t('App inbox') }}
+              </DsButton>
               <DsButton variant="secondary" full-width @click="handleNavigateToApp('accounts')">
-                Manage your WhileSmart Account
+                {{ t('Manage your Whilesmart Account') }}
               </DsButton>
             </div>
             <div class="user-dropdown-footer">
-              <button @click="handleLogout" class="sign-out-btn">Sign out</button>
+              <button @click="handleLogout" class="sign-out-btn">{{ t('Sign out') }}</button>
             </div>
           </div>
         </div>
       </div>
     </nav>
 
-    <main :class="['main-content', { 'full-width': layoutConfig.fullWidth.value }]">
+    <DsBrowserPushInvite v-if="user && layoutConfig.showPushInvite.value" :status="browserPush.state.status" :busy="browserPush.state.busy" :error="browserPush.state.error" :above-helper="showAssistant" @enable="browserPush.enable" />
+
+    <main :class="['main-content', { 'full-width': frame || layoutConfig.fullWidth.value }]">
       <slot />
     </main>
 
-    <footer v-if="layoutConfig.showFooter.value" class="footer">
+    <div v-if="showAssistant" class="assistant-corner">
+      <DsAssistantLauncher />
+    </div>
+    <DsModal v-if="user && inboxClient" v-model="inboxOpen" :title="t('App inbox')">
+      <DsInbox v-if="inboxOpen" :client="inboxClient" />
+    </DsModal>
+    <footer v-if="!frame && layoutConfig.showFooter.value" class="footer">
       <div class="footer-links">
-        <a href="#">Privacy Policy</a>
+        <a :href="legalUrl('privacy')">{{ legalLabels.privacy }}</a>
         <span class="separator">·</span>
-        <a href="#">Terms of Service</a>
+        <a :href="legalUrl('terms')">{{ legalLabels.terms }}</a>
       </div>
     </footer>
   </div>
@@ -274,7 +436,7 @@ onUnmounted(() => {
 <style scoped>
 .layout {
   min-height: 100vh;
-  background: var(--ds-bg-surface);
+  background: var(--ds-shell-ground);
   display: flex;
   flex-direction: column;
   position: relative;
@@ -285,8 +447,7 @@ onUnmounted(() => {
   position: sticky;
   top: 0;
   height: var(--ds-navbar-height);
-  background: color-mix(in srgb, var(--ds-bg-elevated) 86%, transparent);
-  backdrop-filter: blur(16px);
+  background: var(--ds-shell-ground);
   display: grid;
   grid-template-columns: minmax(10rem, 1fr) minmax(20rem, var(--ds-header-search-max-width)) minmax(10rem, 1fr);
   gap: clamp(var(--ds-space-3), 2vw, var(--ds-space-6));
@@ -294,8 +455,10 @@ onUnmounted(() => {
   justify-content: space-between;
   padding: 0 var(--ds-space-6);
   z-index: var(--ds-z-fixed);
-  border-bottom: 1px solid var(--ds-border-base);
-  box-shadow: var(--ds-elevation-1);
+}
+
+.navbar--full {
+  grid-template-columns: var(--ds-navbar-start-width, minmax(10rem, auto)) minmax(0, 1fr) auto;
 }
 
 .navbar-left {
@@ -332,25 +495,31 @@ onUnmounted(() => {
   height: 2rem;
 }
 
+.brand-icon--glyph {
+  color: var(--ds-interactive-primary);
+}
+
 .brand-text {
-  font-size: 1.375rem;
-  font-weight: var(--ds-font-weight-normal);
-  color: var(--ds-text-secondary);
+  font-size: 1.25rem;
+  font-weight: var(--ds-font-semibold);
+  letter-spacing: -0.01em;
+  color: var(--ds-text-primary);
 }
 
 .navbar-right {
   grid-column: 3;
   display: flex;
   align-items: center;
-  gap: var(--ds-space-2);
+  gap: var(--ds-space-1);
   justify-content: flex-end;
 }
 
 .icon-btn {
   background: none;
   border: none;
-  padding: var(--ds-space-3);
-  border-radius: var(--ds-radius-full);
+  padding: var(--ds-space-2);
+  border-radius: var(--ds-radius-control);
+  font-size: 1.25rem;
   color: var(--ds-text-secondary);
   cursor: pointer;
   transition: background var(--ds-transition-fast);
@@ -360,39 +529,55 @@ onUnmounted(() => {
 }
 
 .icon-btn:hover {
-  background: var(--ds-bg-surface);
+  background: var(--ds-shell-hover);
+}
+
+.settings-btn--active {
+  background: var(--ds-shell-hover);
+  color: var(--ds-interactive-primary);
 }
 
 .apps-menu-container {
   position: relative;
 }
 
+.apps-btn__icon {
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.apps-btn--open {
+  background: var(--ds-shell-hover);
+}
+
 .apps-dropdown {
   position: absolute;
-  right: 0;
+  inset-inline-end: 0;
   top: 100%;
   margin-top: var(--ds-space-2);
   background: var(--ds-bg-elevated);
   border-radius: var(--ds-radius-lg);
   box-shadow: var(--ds-shadow-xl);
-  padding: var(--ds-space-4);
-  min-width: 280px;
+  padding: var(--ds-space-3);
+  min-width: 21rem;
   z-index: var(--ds-z-dropdown);
   border: 1px solid var(--ds-border-base);
 }
 
 .apps-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--ds-space-3);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ds-space-2);
 }
 
 .app-item {
   display: flex;
   flex-direction: column;
   align-items: center;
+  min-width: 0;
   gap: var(--ds-space-2);
-  padding: var(--ds-space-3);
+  padding: var(--ds-space-3) var(--ds-space-1);
   background: none;
   border: none;
   border-radius: var(--ds-radius-md);
@@ -406,6 +591,10 @@ onUnmounted(() => {
 
 .app-item.active {
   background: var(--ds-bg-surface);
+}
+
+.app-item {
+  border-radius: var(--ds-radius-control);
 }
 
 .app-icon-wrapper {
@@ -426,14 +615,18 @@ onUnmounted(() => {
 }
 
 .app-label {
+  max-width: 100%;
+  overflow: hidden;
   font-size: var(--ds-text-xs);
   color: var(--ds-text-primary);
   text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .user-menu {
   position: relative;
-  margin-left: var(--ds-space-2);
+  margin-inline-start: var(--ds-space-1);
 }
 
 .user-btn {
@@ -449,22 +642,10 @@ onUnmounted(() => {
   box-shadow: 0 0 0 8px var(--ds-bg-surface);
 }
 
-.avatar {
-  width: 2rem;
-  height: 2rem;
-  border-radius: var(--ds-radius-full);
-  background: var(--ds-color-secondary);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: var(--ds-font-weight-medium);
-  font-size: var(--ds-text-sm);
-}
 
 .user-dropdown {
   position: absolute;
-  right: 0;
+  inset-inline-end: 0;
   top: 100%;
   margin-top: var(--ds-space-2);
   background: var(--ds-bg-elevated);
@@ -484,19 +665,6 @@ onUnmounted(() => {
   border-bottom: 1px solid var(--ds-border-base);
 }
 
-.user-avatar-large {
-  width: 4rem;
-  height: 4rem;
-  border-radius: var(--ds-radius-full);
-  background: var(--ds-color-secondary);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: var(--ds-font-weight-medium);
-  font-size: var(--ds-text-xl);
-  flex-shrink: 0;
-}
 
 .user-info {
   flex: 1;
@@ -516,6 +684,22 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.user-dropdown-section {
+  padding: var(--ds-space-3) var(--ds-space-4);
+  border-bottom: 1px solid var(--ds-border-base);
+}
+.user-workspaces { display: grid; gap: 2px; }
+.user-language { margin-top: var(--ds-space-2); }
+.user-settings-link { display: flex; align-items: center; gap: var(--ds-space-2); margin-top: var(--ds-space-2); padding: var(--ds-space-2); border-radius: var(--ds-radius-md); color: var(--ds-text-secondary); font-size: var(--ds-text-sm); text-decoration: none; }
+.user-settings-link:hover, .user-settings-link:focus-visible { background: var(--ds-bg-hover); color: var(--ds-text-primary); }
+.user-workspaces__label { padding-bottom: var(--ds-space-1); color: var(--ds-text-secondary); font-size: var(--ds-text-xs); font-weight: var(--ds-font-semibold); }
+.user-workspaces__item { display: flex; align-items: center; gap: var(--ds-space-2); width: 100%; padding: var(--ds-space-2); border: 0; border-radius: var(--ds-radius-md); background: transparent; color: var(--ds-text-primary); font: inherit; font-size: var(--ds-text-sm); text-align: start; cursor: pointer; }
+.user-workspaces__item:hover { background: var(--ds-bg-hover); }
+.user-workspaces__item[aria-pressed="true"] { background: var(--ds-chat-active-bg); font-weight: var(--ds-font-semibold); }
+.user-workspaces__item > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-workspaces__check { color: var(--ds-interactive-primary); }
+.user-workspaces__error { margin: var(--ds-space-1) 0 0; color: var(--ds-status-error-text); font-size: var(--ds-text-xs); }
 
 .user-dropdown-actions {
   padding: var(--ds-space-4);
@@ -543,12 +727,23 @@ onUnmounted(() => {
   background: var(--ds-bg-surface);
 }
 
+.assistant-corner {
+  position: fixed;
+  inset-inline-end: var(--ds-space-4);
+  bottom: calc(var(--ds-space-4) + env(safe-area-inset-bottom, 0px));
+  z-index: var(--ds-z-fixed);
+  border-radius: var(--ds-radius-lg);
+  background: var(--ds-bg-elevated);
+  box-shadow: var(--ds-elevation-3);
+}
+
 .main-content {
   flex: 1;
-  max-width: 1200px;
+  max-width: 90rem;
   width: 100%;
   margin: 0 auto;
   padding: var(--ds-space-6);
+  padding-bottom: calc(var(--ds-space-6) + var(--ds-assistant-clearance));
   position: relative;
   z-index: 1;
   overflow-x: hidden;

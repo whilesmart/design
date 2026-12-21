@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { areaStyle, type AreaColor } from '../areas'
+import { segmentFor } from './segmented'
 
 export interface Segment {
   key: string
   label: string
 }
 
-// A closed set of alternatives where exactly one holds at a time.
 const props = withDefaults(
   defineProps<{
     modelValue: string
@@ -15,11 +15,24 @@ const props = withDefaults(
     area?: AreaColor
     label?: string
     size?: 'sm' | 'md'
+    disabled?: boolean
+    wrap?: boolean
   }>(),
-  { area: undefined, label: 'Choose one', size: 'md' },
+  { area: undefined, label: 'Choose one', size: 'md', disabled: false, wrap: false },
 )
 
-defineEmits<{ 'update:modelValue': [value: string] }>()
+const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
+const group = ref<HTMLElement | null>(null)
+const focusable = computed(() => props.options.some(option => option.key === props.modelValue) ? props.modelValue : props.options[0]?.key)
+
+async function move(event: KeyboardEvent) {
+  const next = segmentFor(props.options.map(option => option.key), props.modelValue, event.key)
+  if (next === null) return
+  event.preventDefault()
+  emit('update:modelValue', next)
+  await nextTick()
+  group.value?.querySelector<HTMLElement>(`[data-key="${CSS.escape(next)}"]`)?.focus()
+}
 
 const style = computed(() => areaStyle(props.area))
 </script>
@@ -27,10 +40,12 @@ const style = computed(() => areaStyle(props.area))
 <template>
   <div
     class="ds-segmented"
-    :class="`ds-segmented--${size}`"
+    :class="[`ds-segmented--${size}`, { 'ds-segmented--wrap': wrap }]"
     :style="style"
     role="radiogroup"
     :aria-label="label"
+    ref="group"
+    @keydown="move"
   >
     <button
       v-for="option of options"
@@ -40,7 +55,10 @@ const style = computed(() => areaStyle(props.area))
       class="ds-segmented__option"
       :class="{ 'ds-segmented__option--on': option.key === modelValue }"
       :aria-checked="option.key === modelValue"
-      @click="$emit('update:modelValue', option.key)"
+      :tabindex="option.key === focusable ? 0 : -1"
+      :data-key="option.key"
+      :disabled="disabled"
+      @click="emit('update:modelValue', option.key)"
     >
       {{ option.label }}
     </button>
@@ -48,47 +66,42 @@ const style = computed(() => areaStyle(props.area))
 </template>
 
 <style scoped>
-/* fit-content as well as inline-flex: inline-level children still stretch to
-   fill a grid area, and a pill group as wide as the page reads as a bar with
-   one button lost at its left end. */
 .ds-segmented {
   display: inline-flex;
   width: fit-content;
+  max-width: 100%;
   gap: 2px;
   padding: 2px;
-  border-radius: var(--ds-radius-full);
-  background: var(--ds-bg-muted);
-  max-width: 100%;
   overflow-x: auto;
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-bg-muted);
   scrollbar-width: none;
 }
 
-.ds-segmented::-webkit-scrollbar {
-  display: none;
-}
+.ds-segmented--md { min-height: var(--ds-control-height-sm); }
+
+.ds-segmented::-webkit-scrollbar { display: none; }
+
+.ds-segmented--wrap { display: flex; width: 100%; overflow: visible; }
+.ds-segmented--wrap .ds-segmented__option { flex: 1 1 0; min-width: 0; white-space: normal; text-align: center; }
 
 .ds-segmented__option {
   flex: 0 0 auto;
-  border: 0;
-  border-radius: var(--ds-radius-full);
   padding: 0.3rem 0.75rem;
+  border: 0;
+  border-radius: var(--ds-radius-sm);
   background: transparent;
   color: var(--ds-text-secondary);
   font: inherit;
   font-size: var(--ds-text-sm);
   line-height: 1.3;
-  cursor: pointer;
   white-space: nowrap;
+  cursor: pointer;
 }
 
-.ds-segmented--sm .ds-segmented__option {
-  padding: 0.2rem 0.6rem;
-  font-size: var(--ds-text-xs);
-}
-
-.ds-segmented__option:hover:not(.ds-segmented__option--on) {
-  color: var(--ds-text-primary);
-}
+.ds-segmented--sm .ds-segmented__option { padding: 0.2rem 0.6rem; font-size: var(--ds-text-xs); }
+.ds-segmented__option:hover:not(.ds-segmented__option--on) { color: var(--ds-text-primary); }
+.ds-segmented__option:disabled { cursor: not-allowed; opacity: 0.6; }
 
 .ds-segmented__option--on {
   background: var(--ds-area-fill, var(--ds-bg-elevated));

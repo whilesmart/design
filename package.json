@@ -1,6 +1,6 @@
 {
   "name": "@whilesmart/design",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "WhileSmart design system: Vue 3 components, layouts, composables, and design tokens",
   "license": "MIT",
@@ -56,6 +56,7 @@
     "./styles": "./dist/design.css",
     "./tokens/*": "./dist/css/tokens/*",
     "./icons/*": "./dist/icons/*",
+    "./push-sw.js": "./dist/push-sw.js",
     "./package.json": "./package.json",
     "./viewer": {
       "types": "./dist/viewer.d.ts",

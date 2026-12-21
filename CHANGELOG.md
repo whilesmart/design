@@ -4,8 +4,36 @@ All notable changes to the WhileSmart design system are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-20
+
 ### Added
 
+- `DashboardLayout` carries the current Workspace app shell. Signed in, it reads the person's
+  Workspace session and offers the workspace switcher, appearance and language choices,
+  links to appearance, notification and billing settings, the app inbox for apps that report
+  activity, the invitation to turn on browser notifications, and a corner button that opens
+  the Assistant. The app launcher lists every Workspace app and the apps installed in the
+  current workspace. These talk to the Workspace API with the browser's Workspace session and
+  appear only once that session loads, so an app whose Workspace API does not answer keeps a
+  working shell without them.
+- `DashboardLayout` takes `assistantContext`, `frame`, `settings` and `settingsActive`, and
+  emits `settings`.
+- `DashboardLayout` takes `centerWidth`. With `full`, the top bar's centre spans from the start
+  column to the account controls, so a view without search can put its title and controls
+  there. `--ds-navbar-start-width` sets the start column, for example to the app's sidebar width.
+- The footer links to the privacy statement and terms of service.
+- `apiUrl()` gives the Workspace API address for accounts, console and files the same way
+  `appUrl()` gives an app's address.
+- `useCurrentWorkspace`, `useInstalledApps`, `useOrganizationBrand`, `useAppearance` and
+  `useBrowserPush`, and the components the shell is built from: `DsInbox`, `DsActivity`,
+  `DsAppearanceSwitch`, `DsLanguagePicker`, `DsBrowserPushInvite` and `DsAssistantLauncher`.
+- The shell's own text is translated into German, Spanish, French, Italian, Russian, Arabic
+  and Simplified Chinese, following the language chosen in any Workspace app.
+- `@whilesmart/design/push-sw.js`: the browser notification worker. An app that offers
+  browser notifications serves it at `/push-sw.js`.
+- `DsSegmented` takes `disabled` and `wrap`, and arrow keys, Home and End move the choice.
+- `--ds-shell-ground`, `--ds-shell-hover`, `--ds-assistant-clearance`,
+  `--ds-workspace-mark-filter` and `--ds-control-height-sm`, `-md` and `-lg`.
 - `DsConfirmDialog`: a yes or no question with a cancel action and one confirm action,
   red when the action cannot be undone. It stays open while its action runs.
 - `DsMenuGroup`: a labelled group of menu items.
@@ -104,6 +132,19 @@ All notable changes to the WhileSmart design system are documented in this file.
   rather than `40rem`. In the header it draws a stronger border and darker hint text so it
   holds its edge on a tinted bar.
 - `DsCreateButton` uses `--ds-radius-lg` for its outer corners rather than `--ds-radius-xl`.
+- The app launcher follows Workspace: Meet, Mail, Drive, Docs, Slides, Calendar, Chat,
+  Moments, Account, Assistant, Links, Forms, Tasks and Workflows, then Mindpad, Console and
+  Developer. Files is named Drive, and every app icon is the current Workspace icon.
+- `appUrl('desk')` is `https://workspace.whilesmart.com` and `appUrl('files')` is
+  `https://drive.whilesmart.com` in production.
+- `DashboardLayout` sets the page theme from the person's Workspace appearance choice. An app
+  that switches the theme itself should drop its own switch and use the one in the account
+  menu.
+- The shell sits on `--ds-shell-ground` without a bottom border or shadow, and the app
+  launcher button is the Workspace app picker.
+- `DsSegmented` and its options are semi-square rather than round.
+- The workspace backdrop no longer shows the app mark unless asked, and its marks blend with
+  the page in both themes.
 
 ## [0.2.0] - 2026-09-20
 
